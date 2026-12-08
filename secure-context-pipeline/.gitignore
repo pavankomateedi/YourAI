@@ -30,5 +30,7 @@ venv/
 deploy/aws/.terraform/
 *.tfstate
 *.tfstate.*
+tfplan
+*.tfplan
 deploy/aws/*.auto.tfvars
 deploy/aws/.terraform.lock.hcl

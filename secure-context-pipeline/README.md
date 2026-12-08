@@ -1,5 +1,7 @@
 # Secure Context Pipeline
 
+Repository overview: [../README.md](../README.md).
+
 PII/PHI/privilege obfuscation layer that lets YourAI use external LLM providers
 (Anthropic, OpenAI) on highly sensitive documents — **medical records, legal case
 files, financial disclosures** — without any recoverable personal data leaving
@@ -23,7 +25,9 @@ making the obfuscation cryptographically irreversible across sessions.
 ### Option A — Docker (recommended; full Presidio + spaCy NER stack)
 
 ```bash
-cp .env.example .env          # add your ANTHROPIC_API_KEY (optional for the demo)
+# Leave ANTHROPIC_API_KEY unset for the offline mock.
+# .env.example uses a non-empty sk-ant-... placeholder; copying it unchanged
+# makes the injector attempt a live call. Set a real key only if you want one.
 docker compose build
 docker compose run --rm app pytest tests/ -v      # run the test suite
 docker compose run --rm app python demo.py        # end-to-end demo
@@ -172,20 +176,24 @@ pytest tests/test_performance.py --benchmark-only
 python scripts/recall_benchmark.py            # detection recall vs. golden ground truth
 python scripts/pii_leakage_scan.py --runs 100 # 0 leaks across 100 runs
 python tests/fixtures/golden/validate_fixtures.py --fixture-dir tests/fixtures/golden
-mypy secure_context_pipeline                  # clean (0 issues)
+mypy secure_context_pipeline                  # 1 error in pipeline/injector.py (mypy 2.4.1)
 ```
 
-* **79 passed, 1 skipped** (the skip is the live-Postgres test, which needs a
-  DSN). Covers detection, obfuscation, vault, de-obfuscation, full pipeline,
-  concurrency, golden dataset F-001…F-007, document store, audit/compliance, edge
+* **81 passed, 1 skipped** (82 collected). The skip is the live Postgres test,
+  which needs `SCP_TEST_PG_DSN`. This count includes the HTTP service tests
+  (`pip install -e ".[api]"`). Without FastAPI those five service tests skip
+  too. Covers detection, obfuscation, vault, de-obfuscation, full pipeline,
+  concurrency, golden dataset tests, document store, audit/compliance, edge
   cases, performance, residual leak gate, key management + envelope wrapping,
   multi-chunk consistency, streaming de-obfuscation, the red-team suite, and the
   HTTP service.
-* **0 PII leaks** across the 100-run scan; **95% overall detection recall** vs.
-  golden ground truth.
-* `mypy` clean across 34 modules; secret scan clean.
-* Performance SLAs met: obfuscation < 2 s / 2,000 words, vault lookup < 5 ms,
-  de-obfuscation < 500 ms / 500 tokens.
+* **0 PII leaks** from `python scripts/pii_leakage_scan.py --runs 100`.
+  **95% overall detection recall (57/60)** from `python scripts/recall_benchmark.py`
+  on the regex/heuristic detector (Presidio and spaCy not installed for that run).
+* `mypy secure_context_pipeline` checks 39 source files. mypy 2.4.1 reports
+  1 error in `pipeline/injector.py` (offline mock). It is not a clean run.
+* Performance tests pass these ceilings: obfuscation under 2 s / 2,000 words,
+  vault lookup under 5 ms, de-obfuscation under 500 ms / 500 tokens.
 
 ### Defense-in-depth leak gate
 
@@ -195,9 +203,15 @@ identifier patterns to the outbound payload itself — catching anything detecti
 *missed* and never vaulted. Either firing raises `PIILeakError` and the call is
 aborted (the service returns HTTP 422, failing closed).
 
-CI (`.github/workflows/ci.yml`) gates merges on: secret scan, mypy, fixture
-validation, the full suite, the recall benchmark (≥ 80%), the 100-run leak scan,
-and an in-container run of the full Presidio + spaCy stack.
+The workflow file `.github/workflows/ci.yml` (repository path
+`secure-context-pipeline/.github/workflows/ci.yml`) specifies a secret grep,
+mypy, fixture validation, the full suite, the recall benchmark (per-entity
+minimum 80%, `--min-recall 0.80`), the 100-run leak scan, and an in-container
+run of the full Presidio + spaCy stack. GitHub Actions only runs workflows in
+the repository-root `.github/workflows` directory, which this repo does not
+have, so these jobs do not run on pull requests. Current mypy also reports the
+error noted above, so that step would fail if the workflow were moved to the
+repository root without a fix.
 
 > **Note on the provided `test_harness.py`:** its 3 `TestPerformance` cases call
 > `benchmark(asyncio.run, run())`, passing an already-created coroutine that
@@ -255,9 +269,9 @@ and an in-container run of the full Presidio + spaCy stack.
   Presidio + scispaCy stack enabled).
 * **Co-reference resolution** — restore indirect references ("the patient's
   condition"); needs a coref model. The one true v1 functional gap.
-* **In-container CI verification** — the Docker image builds; the in-container
-  Presidio/spaCy suite runs in the CI `docker` job (Docker daemon was unavailable
-  locally during this build).
+* **In-container Presidio/spaCy run:** `docker compose run --rm app pytest tests/`
+  is what the image and the workflow file specify. That workflow is not in the
+  repository-root `.github/workflows` directory, so GitHub does not run it today.
 
 ### Detection recall caveats (from `scripts/recall_benchmark.py`)
 
