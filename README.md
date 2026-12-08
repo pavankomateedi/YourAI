@@ -4,6 +4,10 @@
 
 Design notes, the threat-model Q&A, and Windows virtualenv commands are in [secure-context-pipeline/README.md](secure-context-pipeline/README.md).
 
+![Local demo of a synthetic medical record: open a vault, seal the document, and restore the answer](docs/demo.gif)
+
+Recorded locally with Playwright against the bundled synthetic medical sample and the offline mock model (41 seconds). The vault access key stays closed. Obfuscation token ids are shown as `[protected]`.
+
 ## The problem
 
 Teams with sensitive documents want the reasoning power of frontier LLMs, but a contractual zero-retention promise is not a technical control. It cannot stop a misconfigured log, a provider incident, or a legal demand. The guarantee has to be enforced in code: nothing recoverable should cross the trust boundary.
